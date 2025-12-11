@@ -1,0 +1,1581 @@
+DJAMMS Media Player - MVP Development
+Plan
+Executive Summary
+Project: DJAMMS - Professional Jukebox System with Smart Crossfading
+MVP Goal: Single-room jukebox with YouTube downloads, queue management, and basic
+crossfading
+Timeline: 12-16 weeks (realistic estimate)
+Stack: Electron + React + TypeScript + Supabase + yt-dlp
+Architecture: Desktop app with web-accessible admin interface
+MVP Scope (What We're Building)
+✅ Included in MVP:
+• Single room operation
+• YouTube video search and download (yt-dlp)
+• Queue management with drag-and-drop
+• Dual video player with fixed 4-second crossfade
+• Basic admin UI (desktop and web)
+• Supabase database with realtime sync
+• Local MP4 playback
+• Manual playlist creation
+❌ Excluded from MVP (Future phases):
+• Multi-room support
+• Kiosk interface with payment
+• FFmpeg audio analysis (smart crossfade)
+• Audio normalization (LUFS)
+• Scheduled playlists
+• Advanced analytics
+• Mobile apps
+Table of Contents
+1. Architecture Overview
+2. Technology Stack
+3. Database Schema (Simplified)
+4. Development Stages
+5. Stage-by-Stage Implementation
+6. Code Templates
+7. Testing Strategy
+8. Deployment Guide
+9. Next Steps (Post-MVP)1. Architecture Overview
+1.1 System Diagram (Simplified for MVP)
+┌─────────────────────────────────────────────────────┐ │ SUPABASE CLOUD │
+│ (Single Source of Truth) │ │ │
+│ ┌────────────┐ ┌────────────┐ ┌──────────────┐ │ │ │ PostgreSQL │ │ Realtime │ │ Storage │ │
+│ │ │ │ WebSockets │ │ (Thumbnails) │ │ │ │ • Queue │ │ │ │ │ │
+│ │ • Media │ │ │ │ │ │ │ │ • Playlists│ │ │ │ │ │
+│ └────────────┘ └────────────┘ └──────────────┘ │ │ │
+│ ┌───────────────────────────────────────────────┐ │ │ │ Supabase Edge Functions (Optional) │ │
+│ │ • youtube-search (proxy API) │ │ │ └───────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────┘
+│
+│ HTTPS + WebSocket │
+┌─────────────────┼─────────────────┐ │ │ │
+▼ ▼ ▼
+┌───────────────┐ ┌──────────────┐ ┌──────────────┐
+│ ELECTRON APP │ │ WEB ADMIN │ │ MOBILE │ │ (Main Venue) │ │ (Browser) │ │ (Future) │
+├───────────────┤ ├──────────────┤ └──────────────┘ │ Main Process │ │ React App │
+│ • yt-dlp │ │ Same as │ │ • File system │ │ Electron │
+│ • HTTP server │ │ Renderer │ │ │ │ │
+│ Renderer │ │ Access via: │ │ • Admin UI │ │ http:// │
+│ • React+Vite │ │ localhost: │ │ │ │ 3000/admin │
+│ Player Window │ │ │ │ • Fullscreen │ │ Auth: Login │
+│ • Dual video │ │ required │ │ • Crossfade │ └──────────────┘
+└───────────────┘
+│
+▼
+~/DJAMMS/library/
+├── {videoId}_title.mp4 ├── {videoId}_title.mp4
+└── thumbs/
+├── {videoId}.jpg
+└── {videoId}.jpg
+1.2 Architecture Decisions
+Hybrid Desktop/Web Architecture:
+• Electron app = Primary interface (venue owner's computer)
+• Express server = Embedded in Electron, serves web admin on LAN• Single room = No room selection in MVP, hardcoded room ID
+Why This Works:
+• Venue owner uses native app (best performance, file access)
+• Staff can access admin from tablets/phones via browser
+• Simpler than true multi-room (future enhancement)
+1.3 Core Principles
+1. Supabase = Single Source of Truth: All state lives in database
+2. Local MP4 Playback: YouTube videos downloaded via yt-dlp
+3. Web-Accessible: Admin UI available on LAN via Express
+4. Realtime Sync: All clients subscribe to Supabase changes
+5. Simple Crossfade: Fixed 4-second fade between tracks
+6. No Browser Storage: All persistence via Supabase or Zustand
+2. Technology Stack
+2.1 Core Technologies
+Layer Technology Version Purpose
+Backend Supabase (PostgreSQL 15) Cloud Database + Realtime + Storage
+Desktop Electron 28.x Native app wrapper
+Runtime Node.js 20.x LTS Main process runtime
+Frontend React 18.2.x UI components
+Build Vite 5.x Fast dev + optimized builds
+Language TypeScript 5.3.x Type safety
+Styling Tailwind CSS 3.4.x Utility-first CSS
+State Zustand 4.5.x Global state management
+Media yt-dlp Latest YouTube video download
+Icons Lucide React 0.400.x Icon library
+2.2 Complete Dependencies
+{
+"name": "djamms-player",
+"version": "0.1.0-mvp",
+"description": "DJAMMS Jukebox MVP",
+"main": "main/dist/index.js",
+"scripts": {
+"dev": "concurrently \"npm:dev:main\" \"npm:dev:renderer\"",
+"dev:main": "vite build main --watch",
+"dev:renderer": "vite",
+"build": "npm run build:main && npm run build:renderer",
+"build:main": "vite build main",
+"build:renderer": "vite build",
+"package": "npm run build && electron-builder",
+"test": "vitest",
+"lint": "eslint . --ext .ts,.tsx --fix"
+},
+"dependencies": {"@supabase/supabase-js": "^2.39.0",
+"zustand": "^4.5.0",
+"express": "^4.18.2",
+"react": "^18.2.0",
+"react-dom": "^18.2.0",
+"lucide-react": "^0.400.0",
+"electron-log": "^5.0.1",
+"electron-updater": "^6.1.7"
+},
+"devDependencies": {
+"@dnd-kit/core": "^6.1.0",
+"@dnd-kit/sortable": "^8.0.0",
+"@electron-forge/cli": "^7.4.0",
+"@electron-forge/maker-squirrel": "^7.4.0",
+"@electron-forge/maker-zip": "^7.4.0",
+"@types/express": "^4.17.21",
+"@types/node": "^20.11.0",
+"@types/react": "^18.2.0",
+"@types/react-dom": "^18.2.0",
+"@vitejs/plugin-react": "^4.2.1",
+"autoprefixer": "^10.4.17",
+"concurrently": "^8.2.2",
+"electron": "^28.2.0",
+"electron-builder": "^24.9.1",
+"eslint": "^8.56.0",
+"postcss": "^8.4.35",
+"tailwindcss": "^3.4.1",
+"typescript": "^5.3.3",
+"vite": "^5.1.0",
+"vitest": "^1.3.0"
+}
+}
+2.3 External Dependencies
+yt-dlp (bundled):
+• Download platform-specific binary
+• Bundle in resources/bin/
+• Version: Latest stable
+Directory Structure:
+djamms-player/
+├── main/ # Electron main process
+│ ├── src/ │ │ ├── index.ts # Main entry
+│ │ ├── preload.ts # Context bridge │ │ ├── player-engine.ts # Video player
+│ │ ├── ytdlp-manager.ts # YouTube downloader │ │ └── express-server.ts # Web server
+│ └── tsconfig.json ├── renderer/ # Electron renderer (admin UI)
+│ ├── src/ │ │ ├── App.tsx
+│ │ ├── main.tsx │ │ ├── components/
+│ │ ├── stores/ │ │ └── lib/
+│ ├── index.html │ └── tsconfig.json
+├── player/ # Player window (fullscreen) │ ├── src/│ │ ├── Player.tsx │ │ └── main.tsx
+│ ├── index.html │ └── tsconfig.json
+├── shared/ # Shared types/utils │ └── types/
+│ └── database.ts ├── resources/ # App resources
+│ └── bin/ │ ├── yt-dlp (Linux/Mac)
+│ └── yt-dlp.exe (Windows) ├── package.json
+├── vite.config.ts ├── electron-builder.json
+└── README.md
+3. Database Schema (Simplified)
+3.1 MVP Schema (Essential Tables Only)
+-- ============================================================================
+-- DJAMMS MVP Database Schema - Supabase PostgreSQL 15
+-- Simplified single-room jukebox with essential features only
+-- ============================================================================
+-- Enable UUID extension
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- ============================================================================
+-- TABLES
+-- ============================================================================
+-- ----------------------------------------------------------------------------
+-- Media Items: Video metadata (YouTube-sourced)
+-- ----------------------------------------------------------------------------
+CREATE TABLE media_items (
+id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+youtube_id TEXT UNIQUE NOT NULL,
+title TEXT NOT NULL,
+artist TEXT,
+duration_sec INTEGER NOT NULL,
+thumbnail_url TEXT,
+local_path TEXT, -- Path relative to library directory
+-- Metadata
+added_at TIMESTAMPTZ DEFAULT NOW(),
+is_available BOOLEAN DEFAULT FALSE, -- TRUE after download completes
+-- Analytics
+play_count INTEGER DEFAULT 0,
+last_played_at TIMESTAMPTZ,
+-- Indexes
+CONSTRAINT chk_duration_positive CHECK (duration_sec > 0)
+);
+CREATE INDEX idx_media_youtube_id ON media_items(youtube_id);
+CREATE INDEX idx_media_available ON media_items(is_available) WHERE is_available
+= TRUE;CREATE INDEX idx_media_title ON media_items USING GIN (to_tsvector('english',
+title));
+CREATE INDEX idx_media_artist ON media_items USING GIN (to_tsvector('english',
+COALESCE(artist, '')));
+-- ----------------------------------------------------------------------------
+-- Queue: Position-based ordering (0 = now playing, 1 = next, etc.)
+-- ----------------------------------------------------------------------------
+CREATE TABLE queue_items (
+id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+media_id UUID REFERENCES media_items(id) ON DELETE CASCADE,
+position INTEGER NOT NULL UNIQUE,
+added_at TIMESTAMPTZ DEFAULT NOW(),
+CONSTRAINT chk_position_non_negative CHECK (position >= 0)
+);
+CREATE INDEX idx_queue_position ON queue_items(position);
+CREATE INDEX idx_queue_media ON queue_items(media_id);
+-- ----------------------------------------------------------------------------
+-- Playlists: User-created collections
+-- ----------------------------------------------------------------------------
+CREATE TABLE playlists (
+id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+name TEXT NOT NULL,
+description TEXT,
+created_at TIMESTAMPTZ DEFAULT NOW(),
+updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+-- ----------------------------------------------------------------------------
+-- Playlist Items: Many-to-many with position
+-- ----------------------------------------------------------------------------
+CREATE TABLE playlist_items (
+id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+playlist_id UUID REFERENCES playlists(id) ON DELETE CASCADE,
+media_id UUID REFERENCES media_items(id) ON DELETE CASCADE,
+position INTEGER NOT NULL,
+added_at TIMESTAMPTZ DEFAULT NOW(),
+UNIQUE(playlist_id, position)
+);
+CREATE INDEX idx_playlist_items_playlist ON playlist_items(playlist_id,
+position);
+-- ----------------------------------------------------------------------------
+-- Player Status: Live playback state
+-- ----------------------------------------------------------------------------
+CREATE TABLE player_status (
+id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+current_media_id UUID REFERENCES media_items(id) ON DELETE SET NULL,
+position_sec DOUBLE PRECISION DEFAULT 0,
+is_playing BOOLEAN DEFAULT FALSE,
+volume INTEGER DEFAULT 70 CHECK (volume >= 0 AND volume <= 100),
+updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+-- Insert default player status row
+INSERT INTO player_status (id) VALUES ('00000000-0000-0000-0000-000000000000');
+-- ----------------------------------------------------------------------------
+-- System Logs: Event auditing-- ----------------------------------------------------------------------------
+CREATE TABLE system_logs (
+id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+level TEXT CHECK (level IN ('debug', 'info', 'warn', 'error')) DEFAULT 'info',
+category TEXT, -- 'queue', 'player', 'download', 'system'
+message TEXT NOT NULL,
+metadata JSONB,
+created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX idx_logs_level ON system_logs(level);
+CREATE INDEX idx_logs_created_at ON system_logs(created_at DESC);
+CREATE INDEX idx_logs_category ON system_logs(category);
+-- ============================================================================
+-- FUNCTIONS (RPCs)
+-- ============================================================================
+-- ----------------------------------------------------------------------------
+-- queue_add: Atomically add item to end of queue
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION queue_add(p_media_id UUID)
+RETURNS UUID AS $$
+DECLARE
+v_new_id UUID;
+v_max_position INTEGER;
+BEGIN
+-- Advisory lock to prevent race conditions
+PERFORM pg_advisory_xact_lock(1); -- Single queue, lock ID = 1
+-- Get max position
+SELECT COALESCE(MAX(position), -1) INTO v_max_position
+FROM queue_items;
+-- Insert at end
+INSERT INTO queue_items (media_id, position)
+VALUES (p_media_id, v_max_position + 1)
+RETURNING id INTO v_new_id;
+-- Log
+INSERT INTO system_logs (level, category, message, metadata)
+VALUES ('info', 'queue', 'Added item to queue',
+jsonb_build_object('media_id', p_media_id, 'position', v_max_position
++ 1));
+RETURN v_new_id;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+-- ----------------------------------------------------------------------------
+-- queue_remove: Remove item by ID
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION queue_remove(p_item_id UUID)
+RETURNS BOOLEAN AS $$
+DECLARE
+v_removed_position INTEGER;
+BEGIN
+PERFORM pg_advisory_xact_lock(1);
+-- Delete and get position
+DELETE FROM queue_items
+WHERE id = p_item_id
+RETURNING position INTO v_removed_position;IF v_removed_position IS NULL THEN
+RETURN FALSE;
+END IF;
+-- Shift down items after removed position
+UPDATE queue_items
+SET position = position - 1
+WHERE position > v_removed_position;
+INSERT INTO system_logs (level, category, message, metadata)
+VALUES ('info', 'queue', 'Removed item from queue',
+jsonb_build_object('position', v_removed_position));
+RETURN TRUE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+-- ----------------------------------------------------------------------------
+-- queue_reorder: Move item from old_position to new_position
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION queue_reorder(
+p_old_position INTEGER,
+p_new_position INTEGER
+)
+RETURNS BOOLEAN AS $$
+DECLARE
+v_item_id UUID;
+BEGIN
+PERFORM pg_advisory_xact_lock(1);
+-- Cannot reorder position 0 (now playing)
+IF p_old_position = 0 OR p_new_position = 0 THEN
+RETURN FALSE;
+END IF;
+-- Get item ID
+SELECT id INTO v_item_id
+FROM queue_items
+WHERE position = p_old_position;
+IF v_item_id IS NULL THEN
+RETURN FALSE;
+END IF;
+-- Temporarily set to -1
+UPDATE queue_items
+SET position = -1
+WHERE id = v_item_id;
+-- Shift items between old and new positions
+IF p_new_position < p_old_position THEN
+-- Moving up: shift down
+UPDATE queue_items
+SET position = position + 1
+WHERE position >= p_new_position
+AND position < p_old_position;
+ELSE
+-- Moving down: shift up
+UPDATE queue_items
+SET position = position - 1
+WHERE position > p_old_position
+AND position <= p_new_position;
+END IF;-- Set new position
+UPDATE queue_items
+SET position = p_new_position
+WHERE id = v_item_id;
+RETURN TRUE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+-- ----------------------------------------------------------------------------
+-- queue_next: Advance to next track (move position 0 to end)
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION queue_next()
+RETURNS UUID AS $$
+DECLARE
+v_last_pos INTEGER;
+v_next_media_id UUID;
+BEGIN
+PERFORM pg_advisory_xact_lock(1);
+SELECT COALESCE(MAX(position), -1) INTO v_last_pos
+FROM queue_items;
+-- If queue empty or only one item, do nothing
+IF v_last_pos <= 0 THEN
+RETURN NULL;
+END IF;
+-- Move current (position 0) to end
+UPDATE queue_items
+SET position = v_last_pos + 1
+WHERE position = 0;
+-- Shift everything down by 1
+UPDATE queue_items
+SET position = position - 1
+WHERE position > 0;
+-- Get new "now playing" media_id
+SELECT media_id INTO v_next_media_id
+FROM queue_items
+WHERE position = 0;
+-- Update player status
+UPDATE player_status
+SET current_media_id = v_next_media_id,
+position_sec = 0,
+is_playing = TRUE,
+updated_at = NOW()
+WHERE id = '00000000-0000-0000-0000-000000000000';
+-- Increment play count
+UPDATE media_items
+SET play_count = play_count + 1,
+last_played_at = NOW()
+WHERE id = v_next_media_id;
+INSERT INTO system_logs (level, category, message, metadata)
+VALUES ('info', 'queue', 'Advanced to next track',
+jsonb_build_object('media_id', v_next_media_id));
+RETURN v_next_media_id;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;-- ----------------------------------------------------------------------------
+-- queue_clear: Remove all items except position 0
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION queue_clear()
+RETURNS INTEGER AS $$
+DECLARE
+v_deleted_count INTEGER;
+BEGIN
+PERFORM pg_advisory_xact_lock(1);
+DELETE FROM queue_items
+WHERE position > 0;
+GET DIAGNOSTICS v_deleted_count = ROW_COUNT;
+INSERT INTO system_logs (level, category, message, metadata)
+VALUES ('info', 'queue', 'Cleared queue',
+jsonb_build_object('count', v_deleted_count));
+RETURN v_deleted_count;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+-- ----------------------------------------------------------------------------
+-- search_media: Full-text search
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION search_media(
+p_query TEXT,
+p_limit INTEGER DEFAULT 50
+)
+RETURNS TABLE (
+id UUID,
+youtube_id TEXT,
+title TEXT,
+artist TEXT,
+duration_sec INTEGER,
+thumbnail_url TEXT,
+is_available BOOLEAN,
+play_count INTEGER
+) AS $$
+BEGIN
+RETURN QUERY
+SELECT
+mi.id,
+mi.youtube_id,
+mi.title,
+mi.artist,
+mi.duration_sec,
+mi.thumbnail_url,
+mi.is_available,
+mi.play_count
+FROM media_items mi
+WHERE
+to_tsvector('english', mi.title || ' ' || COALESCE(mi.artist, ''))
+@@ websearch_to_tsquery('english', p_query)
+OR mi.youtube_id = p_query
+ORDER BY
+ts_rank_cd(
+to_tsvector('english', mi.title || ' ' || COALESCE(mi.artist, '')),
+websearch_to_tsquery('english', p_query)
+) DESC,
+mi.play_count DESC
+LIMIT p_limit;END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+-- ============================================================================
+-- ROW LEVEL SECURITY (RLS)
+-- MVP: Simplified - all authenticated users have full access
+-- ============================================================================
+ALTER TABLE media_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE queue_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE playlists ENABLE ROW LEVEL SECURITY;
+ALTER TABLE playlist_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE player_status ENABLE ROW LEVEL SECURITY;
+ALTER TABLE system_logs ENABLE ROW LEVEL SECURITY;
+-- Allow authenticated users full access (simplified for MVP)
+CREATE POLICY authenticated_all ON media_items FOR ALL USING (auth.role() =
+'authenticated');
+CREATE POLICY authenticated_all ON queue_items FOR ALL USING (auth.role() =
+'authenticated');
+CREATE POLICY authenticated_all ON playlists FOR ALL USING (auth.role() =
+'authenticated');
+CREATE POLICY authenticated_all ON playlist_items FOR ALL USING (auth.role() =
+'authenticated');
+CREATE POLICY authenticated_all ON player_status FOR ALL USING (auth.role() =
+'authenticated');
+CREATE POLICY authenticated_all ON system_logs FOR ALL USING (auth.role() =
+'authenticated');
+-- ============================================================================
+-- TRIGGERS
+-- ============================================================================
+-- Update playlist updated_at
+CREATE OR REPLACE FUNCTION update_playlist_timestamp()
+RETURNS TRIGGER AS $$
+BEGIN
+NEW.updated_at = NOW();
+RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER update_playlist_timestamp
+BEFORE UPDATE ON playlists
+FOR EACH ROW
+EXECUTE FUNCTION update_playlist_timestamp();
+-- ============================================================================
+-- INITIAL DATA (Optional)
+-- ============================================================================
+-- Create default playlist
+INSERT INTO playlists (id, name, description)
+VALUES (
+'00000000-0000-0000-0000-000000000001',
+'Default Playlist',
+'System default playlist'
+);
+-- ============================================================================
+-- DATABASE COMMENTS
+-- ============================================================================
+COMMENT ON TABLE media_items IS 'YouTube video metadata and local filereferences';
+COMMENT ON TABLE queue_items IS 'Playback queue with position-based ordering';
+COMMENT ON TABLE playlists IS 'User-created collections of media items';
+COMMENT ON TABLE player_status IS 'Current playback state (singleton table)';
+COMMENT ON TABLE system_logs IS 'Application event audit trail';
+COMMENT ON FUNCTION queue_add IS 'Atomically add item to end of queue';
+COMMENT ON FUNCTION queue_next IS 'Advance queue: move current to end, update
+player';
+COMMENT ON FUNCTION search_media IS 'Full-text search across media metadata';
+4. Development Stages
+4.1 Stage Overview
+Total Timeline: 12-16 weeks
+Stage Duration Focus Deliverable
+Stage 1 Week 1-2 Foundation Electron shell + Supabase connection
+Stage 2 Week 3-4 Player Basic video playback (local files)
+Stage 3 Week 5-6 Database Queue system with database
+Stage 4 Week 7-8 YouTube Search + download integration
+Stage 5 Week 9-10 Crossfade Dual video player with crossfade
+Stage 6 Week 11-12 Admin UI Complete admin interface
+Stage 7 Week 13-14 Web Access Express server + web admin
+Stage 8 Week 15-16 Polish Testing, packaging, deployment
+4.2 Stage Dependencies
+Stage 1 (Foundation)
+↓
+Stage 2 (Player) ← Can run in parallel with Stage 3
+↓
+Stage 3 (Database)
+↓
+Stage 4 (YouTube) ← Depends on 1, 2, 3
+↓
+Stage 5 (Crossfade) ← Depends on 2, 4
+↓
+Stage 6 (Admin UI) ← Depends on 3, 4
+↓
+Stage 7 (Web Access) ← Depends on 6
+↓
+Stage 8 (Polish)
+4.3 Validation Checkpoints
+Each stage must pass these checks before proceeding:
+Stage 1:
+• ✅ Electron window opens
+• ✅ Supabase connection successful
+• ✅ Auth working (login/logout)Stage 2:
+• ✅ Local MP4 plays in window
+• ✅ Play/pause/skip controls work
+• ✅ Volume control functional
+Stage 3:
+• ✅ Items add to queue in database
+• ✅ Queue displays in UI
+• ✅ Realtime updates working
+Stage 4:
+• ✅ YouTube search returns results
+• ✅ Video downloads to local folder
+• ✅ Downloaded video plays
+Stage 5:
+• ✅ Two videos crossfade smoothly
+• ✅ No audio glitches
+• ✅ Next track auto-plays
+Stage 6:
+• ✅ All queue operations work
+• ✅ Playlist CRUD functional
+• ✅ Search integrated
+Stage 7:
+• ✅ Admin accessible from browser
+• ✅ Multiple devices can connect
+• ✅ Changes sync across clients
+Stage 8:
+• ✅ All tests passing
+• ✅ Installer created
+• ✅ Documentation complete
+5. Stage-by-Stage Implementation
+Stage 1: Foundation (Weeks 1-2)
+Goal: Set up project structure, Electron basics, Supabase connection
+1.1 Project Setup
+Prompt for Cursor:
+Create the initial DJAMMS MVP project structure with:
+- Electron 28.x with TypeScript
+- Vite for building
+- React 18.2.x
+- Tailwind CSS
+- Basic project structure: main/, renderer/, shared/Generate:
+1. package.json with all dependencies
+2. vite.config.ts for Electron + React
+3. tsconfig.json (strict mode)
+4. tailwind.config.js
+5. Basic folder structure
+1.2 Electron Main Process
+File: main/src/index.ts
+import { app, BrowserWindow, ipcMain } from 'electron';
+import path from 'path';
+import log from 'electron-log';
+let mainWindow: BrowserWindow | null = null;
+let playerWindow: BrowserWindow | null = null;
+function createMainWindow() {
+mainWindow = new BrowserWindow({
+width: 1200,
+height: 800,
+webPreferences: {
+preload: path.join(__dirname, 'preload.js'),
+contextIsolation: true,
+nodeIntegration: false
+}
+});
+if (process.env.NODE_ENV === 'development') {
+mainWindow.loadURL('http://localhost:5173');
+mainWindow.webContents.openDevTools();
+} else {
+mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+}
+}
+function createPlayerWindow() {
+playerWindow = new BrowserWindow({
+fullscreen: true,
+frame: false,
+webPreferences: {
+preload: path.join(__dirname, 'preload.js'),
+contextIsolation: true,
+nodeIntegration: false
+}
+});
+if (process.env.NODE_ENV === 'development') {
+playerWindow.loadURL('http://localhost:5174');
+} else {
+playerWindow.loadFile(path.join(__dirname, '../player/index.html'));
+}
+}
+app.whenReady().then(() => {
+createMainWindow();
+createPlayerWindow();
+});
+app.on('window-all-closed', () => {
+if (process.platform !== 'darwin') {app.quit();
+}
+});
+// IPC Handlers
+ipcMain.handle('get-user-data-path', () => {
+return app.getPath('userData');
+});
+ipcMain.handle('get-library-path', () => {
+return path.join(app.getPath('userData'), 'library');
+});
+File: main/src/preload.ts
+import { contextBridge, ipcRenderer } from 'electron';
+contextBridge.exposeInMainWorld('electron', {
+getUserDataPath: () => ipcRenderer.invoke('get-user-data-path'),
+getLibraryPath: () => ipcRenderer.invoke('get-library-path'),
+// Player controls (will expand in later stages)
+player: {
+play: (mediaId: string) => ipcRenderer.invoke('player:play', mediaId),
+pause: () => ipcRenderer.invoke('player:pause'),
+resume: () => ipcRenderer.invoke('player:resume'),
+skip: () => ipcRenderer.invoke('player:skip'),
+setVolume: (volume: number) => ipcRenderer.invoke('player:set-volume',
+volume)
+}
+});
+// TypeScript definitions
+export interface ElectronAPI {
+getUserDataPath: () => Promise<string>;
+getLibraryPath: () => Promise<string>;
+player: {
+play: (mediaId: string) => Promise<void>;
+pause: () => Promise<void>;
+resume: () => Promise<void>;
+skip: () => Promise<void>;
+setVolume: (volume: number) => Promise<void>;
+};
+}
+declare global {
+interface Window {
+electron: ElectronAPI;
+}
+}
+1.3 Supabase Configuration
+File: shared/lib/supabase.ts
+import { createClient } from '@supabase/supabase-js';
+import type { Database } from '../types/database';
+const supabaseUrl = process.env.VITE_SUPABASE_URL || '';
+const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY || '';
+if (!supabaseUrl || !supabaseAnonKey) {
+throw new Error('Missing Supabase environment variables');}
+export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
+auth: {
+persistSession: true,
+autoRefreshToken: true
+}
+});
+// Helper to check connection
+export async function checkSupabaseConnection(): Promise<boolean> {
+try {
+const { error } = await
+supabase.from('media_items').select('count').single();
+return !error;
+} catch {
+return false;
+}
+}
+1.4 TypeScript Database Types
+File: shared/types/database.ts
+export interface Database {
+public: {
+Tables: {
+media_items: {
+Row: MediaItem;
+Insert: Omit<MediaItem, 'id' | 'added_at' | 'play_count'>;
+Update: Partial<MediaItem>;
+};
+queue_items: {
+Row: QueueItem;
+Insert: Omit<QueueItem, 'id' | 'added_at'>;
+Update: Partial<QueueItem>;
+};
+playlists: {
+Row: Playlist;
+Insert: Omit<Playlist, 'id' | 'created_at' | 'updated_at'>;
+Update: Partial<Playlist>;
+};
+playlist_items: {
+Row: PlaylistItem;
+Insert: Omit<PlaylistItem, 'id' | 'added_at'>;
+Update: Partial<PlaylistItem>;
+};
+player_status: {
+Row: PlayerStatus;
+Insert: Partial<PlayerStatus>;
+Update: Partial<PlayerStatus>;
+};
+system_logs: {
+Row: SystemLog;
+Insert: Omit<SystemLog, 'id' | 'created_at'>;
+Update: never;
+};
+};
+Functions: {
+queue_add: {
+Args: { p_media_id: string };
+Returns: string;
+};queue_remove: {
+Args: { p_item_id: string };
+Returns: boolean;
+};
+queue_reorder: {
+Args: { p_old_position: number; p_new_position: number };
+Returns: boolean;
+};
+queue_next: {
+Args: Record<string, never>;
+Returns: string | null;
+};
+queue_clear: {
+Args: Record<string, never>;
+Returns: number;
+};
+search_media: {
+Args: { p_query: string; p_limit?: number };
+Returns: MediaItem[];
+};
+};
+};
+}
+export interface MediaItem {
+id: string;
+youtube_id: string;
+title: string;
+artist: string | null;
+duration_sec: number;
+thumbnail_url: string | null;
+local_path: string | null;
+added_at: string;
+is_available: boolean;
+play_count: number;
+last_played_at: string | null;
+}
+export interface QueueItem {
+id: string;
+media_id: string;
+position: number;
+added_at: string;
+}
+export interface Playlist {
+id: string;
+name: string;
+description: string | null;
+created_at: string;
+updated_at: string;
+}
+export interface PlaylistItem {
+id: string;
+playlist_id: string;
+media_id: string;
+position: number;
+added_at: string;
+}
+export interface PlayerStatus {
+id: string;
+current_media_id: string | null;position_sec: number;
+is_playing: boolean;
+volume: number;
+updated_at: string;
+}
+export interface SystemLog {
+id: string;
+level: 'debug' | 'info' | 'warn' | 'error';
+category: string | null;
+message: string;
+metadata: Record<string, any> | null;
+created_at: string;
+// Extended types with joins
+export interface QueueItemWithMedia extends QueueItem {
+media: MediaItem;
+export interface PlaylistItemWithMedia extends PlaylistItem {
+media: MediaItem;
+}
+}
+}
+1.5 Basic Auth Component
+File: renderer/src/components/Auth.tsx
+import React, { useState } from 'react';
+import { supabase } from '../../../shared/lib/supabase';
+export function Auth() {
+const [email, setEmail] = useState('');
+const [password, setPassword] = useState('');
+const [loading, setLoading] = useState(false);
+const [error, setError] = useState<string | null>(null);
+async function handleLogin(e: React.FormEvent) {
+e.preventDefault();
+setLoading(true);
+setError(null);
+const { error } = await supabase.auth.signInWithPassword({
+email,
+password
+});
+if (error) {
+setError(error.message);
+}
+setLoading(false);
+}
+return (
+<div className="min-h-screen bg-gray-900 flex items-center justify-center">
+<div className="bg-gray-800 p-8 rounded-lg w-full max-w-md">
+<h1 className="text-2xl font-bold text-white mb-6">DJAMMS Login</h1>
+<form onSubmit={handleLogin} className="space-y-4">
+<div>
+<input
+<label className="block text-gray-300 mb-2">Email</label>type="email"
+value={email}
+onChange={(e) => setEmail(e.target.value)}
+className="w-full px-4 py-2 bg-gray-700 text-white rounded"
+required
+/>
+</div>
+<div>
+<label className="block text-gray-300 mb-2">Password</label>
+<input
+type="password"
+value={password}
+onChange={(e) => setPassword(e.target.value)}
+className="w-full px-4 py-2 bg-gray-700 text-white rounded"
+required
+/>
+</div>
+{error && (
+{error}
+</div>
+<div className="bg-red-900 text-red-200 p-3 rounded">
+)}
+<button
+type="submit"
+disabled={loading}
+className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2
+rounded disabled:opacity-50"
+>
+{loading ? 'Signing in...' : 'Sign In'}
+</button>
+</form>
+</div>
+</div>
+);
+}
+Stage 1 Checkpoint: Run npm run dev and verify Electron window opens with login screen.
+Stage 2: Basic Player (Weeks 3-4)
+Goal: Single video playback with controls
+2.1 Player Window Component
+File: player/src/Player.tsx
+import React, { useEffect, useRef, useState } from 'react';
+import { supabase } from '../../shared/lib/supabase';
+import type { PlayerStatus, MediaItem } from '../../shared/types/database';
+export function Player() {
+const videoRef = useRef<HTMLVideoElement>(null);
+const [status, setStatus] = useState<PlayerStatus | null>(null);
+const [currentMedia, setCurrentMedia] = useState<MediaItem | null>(null);
+useEffect(() => {
+// Subscribe to player status changesconst channel = supabase
+.channel('player-status')
+.on(
+'postgres_changes',
+{
+event: '*',
+schema: 'public',
+table: 'player_status'
+},
+async (payload) => {
+const newStatus = payload.new as PlayerStatus;
+setStatus(newStatus);
+// Load new media if changed
+if (newStatus.current_media_id && newStatus.current_media_id !==
+currentMedia?.id) {
+await loadMedia(newStatus.current_media_id);
+}
+// Update playback state
+if (videoRef.current) {
+if (newStatus.is_playing) {
+videoRef.current.play();
+} else {
+videoRef.current.pause();
+}
+videoRef.current.volume = newStatus.volume / 100;
+}
+}
+)
+.subscribe();
+// Load initial status
+loadInitialStatus();
+return () => {
+channel.unsubscribe();
+};
+}, []);
+async function loadInitialStatus() {
+const { data } = await supabase
+.from('player_status')
+.select('*')
+.single();
+if (data) {
+setStatus(data);
+if (data.current_media_id) {
+await loadMedia(data.current_media_id);
+}
+}
+}
+async function loadMedia(mediaId: string) {
+const { data } = await supabase
+.from('media_items')
+.select('*')
+.eq('id', mediaId)
+.single();
+if (data && data.is_available && data.local_path) {
+setCurrentMedia(data);// Get library path from Electron
+const libraryPath = await window.electron.getLibraryPath();
+const videoPath = `file://${libraryPath}/${data.local_path}`;
+if (videoRef.current) {
+videoRef.current.src = videoPath;
+videoRef.current.load();
+}
+}
+}
+// Handle video end
+function handleVideoEnd() {
+// Trigger queue_next in database
+supabase.rpc('queue_next').then(() => {
+console.log('Advanced to next track');
+});
+}
+return (
+center">
+<div className="w-screen h-screen bg-black flex items-center justify-
+<video
+ref={videoRef}
+className="w-full h-full object-cover"
+onEnded={handleVideoEnd}
+/>
+{/* Optional: Now playing overlay */}
+{currentMedia && (
+<div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-
+black/80 to-transparent p-6">
+<h2 className="text-white text-2xl font-
+bold">{currentMedia.title}</h2>
+{currentMedia.artist && (
+<p className="text-gray-300 text-lg">{currentMedia.artist}</p>
+)}
+</div>
+)}
+</div>
+);
+}
+2.2 Player Controls (IPC Handlers)
+File: main/src/player-handlers.ts
+import { ipcMain } from 'electron';
+import { supabase } from '../../shared/lib/supabase';
+export function setupPlayerHandlers() {
+ipcMain.handle('player:play', async (_, mediaId: string) => {
+// Update player status to play this media
+await supabase
+.from('player_status')
+.update({
+current_media_id: mediaId,
+is_playing: true,
+position_sec: 0,
+updated_at: new Date().toISOString()
+})
+.eq('id', '00000000-0000-0000-0000-000000000000');
+});ipcMain.handle('player:pause', async () => {
+await supabase
+.from('player_status')
+.update({ is_playing: false })
+.eq('id', '00000000-0000-0000-0000-000000000000');
+});
+ipcMain.handle('player:resume', async () => {
+await supabase
+.from('player_status')
+.update({ is_playing: true })
+.eq('id', '00000000-0000-0000-0000-000000000000');
+});
+ipcMain.handle('player:skip', async () => {
+await supabase.rpc('queue_next');
+});
+ipcMain.handle('player:set-volume', async (_, volume: number) => {
+await supabase
+.from('player_status')
+.update({ volume })
+.eq('id', '00000000-0000-0000-0000-000000000000');
+});
+}
+Stage 2 Checkpoint: Place an MP4 in library folder, manually add to database, and verify it plays.
+Stage 3: Queue System (Weeks 5-6)
+Goal: Functional queue with database backend
+3.1 Queue Store (Zustand)
+File: renderer/src/stores/queueStore.ts
+import { create } from 'zustand';
+import { supabase } from '../../../shared/lib/supabase';
+import type { QueueItemWithMedia } from '../../../shared/types/database';
+interface QueueStore {
+items: QueueItemWithMedia[];
+loading: boolean;
+error: string | null;
+fetchQueue: () => Promise<void>;
+addToQueue: (mediaId: string) => Promise<void>;
+removeFromQueue: (itemId: string) => Promise<void>;
+reorderQueue: (oldPosition: number, newPosition: number) => Promise<void>;
+clearQueue: () => Promise<void>;
+skipToNext: () => Promise<void>;
+}
+export const useQueueStore = create<QueueStore>((set, get) => ({
+items: [],
+loading: false,
+error: null,
+fetchQueue: async () => {set({ loading: true, error: null });
+try {
+const { data, error } = await supabase
+.from('queue_items')
+.select(`
+*,
+media:media_items(*)
+`)
+.order('position');
+if (error) throw error;
+set({ items: data as QueueItemWithMedia[], loading: false });
+} catch (error) {
+set({ error: (error as Error).message, loading: false });
+}
+},
+addToQueue: async (mediaId: string) => {
+try {
+const { error } = await supabase.rpc('queue_add', { p_media_id:
+mediaId });
+if (error) throw error;
+await get().fetchQueue();
+} catch (error) {
+set({ error: (error as Error).message });
+}
+},
+removeFromQueue: async (itemId: string) => {
+try {
+const { error } = await supabase.rpc('queue_remove', { p_item_id:
+itemId });
+if (error) throw error;
+await get().fetchQueue();
+} catch (error) {
+set({ error: (error as Error).message });
+}
+},
+reorderQueue: async (oldPosition: number, newPosition: number) => {
+try {
+const { error } = await supabase.rpc('queue_reorder', {
+p_old_position: oldPosition,
+p_new_position: newPosition
+});
+if (error) throw error;
+await get().fetchQueue();
+} catch (error) {
+set({ error: (error as Error).message });
+}
+},
+clearQueue: async () => {
+try {
+const { error } = await supabase.rpc('queue_clear');
+if (error) throw error;
+await get().fetchQueue();
+} catch (error) {
+set({ error: (error as Error).message });
+}
+},skipToNext: async () => {
+try {
+const { error } = await supabase.rpc('queue_next');
+if (error) throw error;
+await get().fetchQueue();
+} catch (error) {
+set({ error: (error as Error).message });
+}
+}
+}));
+3.2 Queue Component
+File: renderer/src/components/Queue.tsx
+import React, { useEffect } from 'react';
+import { useQueueStore } from '../stores/queueStore';
+import { supabase } from '../../../shared/lib/supabase';
+import { Play, Pause, SkipForward, Trash2, GripVertical } from 'lucide-react';
+import {
+DndContext,
+closestCenter,
+KeyboardSensor,
+PointerSensor,
+useSensor,
+useSensors,
+DragEndEvent
+} from '@dnd-kit/core';
+import {
+arrayMove,
+SortableContext,
+sortableKeyboardCoordinates,
+verticalListSortingStrategy,
+useSortable
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+function SortableQueueItem({ item, index, onRemove }: any) {
+const {
+attributes,
+listeners,
+setNodeRef,
+transform,
+transition,
+isDragging
+} = useSortable({ id: item.id });
+const style = {
+transform: CSS.Transform.toString(transform),
+transition,
+opacity: isDragging ? 0.5 : 1
+};
+const isNowPlaying = index === 0;
+return (
+<div
+ref={setNodeRef}
+style={style}
+className={`flex items-center gap-3 p-3 rounded ${
+isNowPlaying ? 'bg-blue-900' : 'bg-gray-800'
+} hover:bg-gray-700`}
+>{!isNowPlaying && (
+<div {...attributes} {...listeners} className="cursor-grab
+active:cursor-grabbing">
+<GripVertical className="w-5 h-5 text-gray-400" />
+</div>
+)}
+<img
+alt=""
+src={item.media.thumbnail_url}
+className="w-16 h-16 object-cover rounded"
+/>
+<div className="flex-1">
+<div className="font-semibold text-white">
+{index === 0 && <span className="text-blue-400 mr-2">♪ NOW
+PLAYING</span>}
+{item.media.title}
+</div>
+<div className="text-sm text-gray-400">{item.media.artist}</div>
+<div className="text-xs text-gray-500">
+{Math.floor(item.media.duration_sec / 60)}:{(item.media.duration_sec %
+60).toString().padStart(2, '0')}
+</div>
+</div>
+{!isNowPlaying && (
+<button
+onClick={() => onRemove(item.id)}
+className="p-2 text-red-400 hover:text-red-300"
+>
+<Trash2 className="w-5 h-5" />
+</button>
+)}
+</div>
+);
+}
+export function Queue() {
+const { items, loading, error, fetchQueue, removeFromQueue, reorderQueue,
+skipToNext } = useQueueStore();
+const sensors = useSensors(
+useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+);
+useEffect(() => {
+fetchQueue();
+// Subscribe to realtime changes
+const channel = supabase
+.channel('queue-changes')
+.on(
+'postgres_changes',
+{ event: '*', schema: 'public', table: 'queue_items' },
+() => {
+fetchQueue();
+}
+)
+.subscribe();
+return () => {
+channel.unsubscribe();};
+}, []);
+function handleDragEnd(event: DragEndEvent) {
+const { active, over } = event;
+if (!over || active.id === over.id) return;
+const oldIndex = items.findIndex(item => item.id === active.id);
+const newIndex = items.findIndex(item => item.id === over.id);
+// Don't allow moving position 0
+if (oldIndex === 0 || newIndex === 0) return;
+reorderQueue(oldIndex, newIndex);
+if (loading && items.length === 0) {
+return <div className="text-white p-4">Loading queue...</div>;
+if (error) {
+}
+}
+}
+return <div className="text-red-400 p-4">Error: {error}</div>;
+return (
+<div className="bg-gray-900 rounded-lg p-4">
+<div className="flex justify-between items-center mb-4">
+<h2 className="text-xl font-bold text-white">
+Queue ({items.length})
+</h2>
+<div className="flex gap-2">
+<button
+onClick={skipToNext}
+className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white
+rounded flex items-center gap-2"
+>
+<SkipForward className="w-4 h-4" />
+Skip
+</button>
+</div>
+</div>
+{items.length === 0 ? (
+<div className="text-gray-400 text-center py-8">
+Queue is empty. Add some tracks!
+</div>
+) : (
+<DndContext
+sensors={sensors}
+collisionDetection={closestCenter}
+onDragEnd={handleDragEnd}
+>
+<SortableContext
+items={items.map(item => item.id)}
+strategy={verticalListSortingStrategy}
+>
+<div className="space-y-2">
+{items.map((item, index) => (
+<SortableQueueItem
+key={item.id}
+item={item}
+index={index}
+onRemove={removeFromQueue}/>
+))}
+</div>
+</SortableContext>
+</DndContext>
+)}
+</div>
+);
+}
+drop.
+Stage 3 Checkpoint: Add items to queue via database, verify UI updates in realtime, test drag-and-
+Stage 4: YouTube Integration (Weeks 7-8)
+Goal: Search YouTube, download videos
+4.1 yt-dlp Manager
+File: main/src/ytdlp-manager.ts
+import { app } from 'electron';
+import path from 'path';
+import { spawn } from 'child_process';
+import { mkdir, access } from 'fs/promises';
+import log from 'electron-log';
+export class YtDlpManager {
+private ytdlpPath: string;
+private libraryPath: string;
+constructor() {
+const binPath = app.isPackaged
+? path.join(process.resourcesPath, 'bin')
+: path.join(__dirname, '../../resources/bin');
+this.ytdlpPath = path.join(
+binPath,
+process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+);
+this.libraryPath = path.join(app.getPath('userData'), 'library');
+}
+async init() {
+// Create library directories
+await mkdir(this.libraryPath, { recursive: true });
+await mkdir(path.join(this.libraryPath, 'thumbs'), { recursive: true });
+// Verify yt-dlp exists
+try {
+await access(this.ytdlpPath);
+log.info('yt-dlp found at:', this.ytdlpPath);
+} catch {
+throw new Error(`yt-dlp not found at ${this.ytdlpPath}`);
+}
+}
+async getVideoInfo(youtubeId: string): Promise<VideoInfo> {
+return new Promise((resolve, reject) => {const args = [
+'--dump-json',
+'--no-warnings',
+`https://www.youtube.com/watch?v=${youtubeId}`
+];
+const process = spawn(this.ytdlpPath, args);
+let stdout = '';
+let stderr = '';
+process.stdout.on('data', (data) => {
+stdout += data.toString();
+});
+process.stderr.on('data', (data) => {
+stderr += data.toString();
+});
+process.on('close', (code) => {
+if (code === 0) {
+try {
+const info = JSON.parse(stdout);
+resolve({
+youtube_id: youtubeId,
+title: info.title,
+artist: info.artist || info.uploader || null,
+duration_sec: Math.floor(info.duration || 0),
+thumbnail_url: info.thumbnail,
+description: info.description
+});
+} catch (error) {
+reject(new Error('Failed to parse video info'));
+}
+} else {
+reject(new Error(`yt-dlp error: ${stderr}`));
+}
+});
+});
+}
+async downloadVideo(
+youtubeId: string,
+onProgress?: (progress: number) => void
+): Promise<DownloadResult> {
+const outputTemplate = path.join(
+this.libraryPath,
+`${youtubeId}_%(title)s.%(ext)s`
+);
+return new Promise((resolve, reject) => {
+const args = [
+'--format', 'bestvideo[height<=1080]
+[ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best',
+'--merge-output-format', 'mp4',
+'--output', outputTemplate,
+'--write-thumbnail',
+'--convert-thumbnails', 'jpg',
+'--embed-metadata',
+'--no-playlist',
+'--no-warnings',
+'--newline',
+`https://www.youtube.com/watch?v=${youtubeId}`
+];const process = spawn(this.ytdlpPath, args);
+let outputPath = '';
+let thumbnailPath = '';
+process.stdout.on('data', (data) => {
+const line = data.toString();
+// Parse progress
+const progressMatch = line.match(/(\d+\.?\d*)%/);
+if (progressMatch && onProgress) {
+onProgress(parseFloat(progressMatch[1]));
+}
+// Capture output filename
+if (line.includes('[download] Destination:')) {
+outputPath = line.split('Destination:')[1].trim();
+}
+log.info('yt-dlp:', line);
+});
+process.stderr.on('data', (data) => {
+log.error('yt-dlp error:', data.toString());
+});
+process.on('close', (code) => {
+if (code === 0 && outputPath) {
+// Thumbnail is same name but .jpg
+thumbnailPath = outputPath.replace(/\.[^.]+$/, '.jpg');
+resolve({
+path: path.relative(this.libraryPath, outputPath),
+thumbnail: path.relative(this.libraryPath, thumbnailPath),
+fullPath: outputPath
+});
+} else {
+reject(new Error(`Download failed with code ${code}`));
+}
+});
+});
+getLibraryPath() {
+return this.libraryPath;
+}
+}
+}
+interface VideoInfo {
+youtube_id: string;
+title: string;
+artist: string | null;
+duration_sec: number;
+thumbnail_url: string;
+description?: string;
+}
+interface DownloadResult {
+path: string; // Relative path
+thumbnail: string; // Relative path
+fullPath: string; // Absolute path
+}4.2 YouTube Search Component
+File: renderer/src/components/YouTubeSearch.tsx
+import React, { useState } from 'react';
+import { Search, Download, Plus } from 'lucide-react';
+import { supabase } from '../../../shared/lib/supabase';
+interface SearchResult {
+youtube_id: string;
+title: string;
+artist: string;
+thumbnail_url: string;
+duration_sec: number;
+}
+export function YouTubeSearch() {
+const [query, setQuery] = useState('');
+const [results, setResults] = useState<SearchResult[]>([]);
+const [loading, setLoading] = useState(false);
+const [downloading, setDownloading] = useState<Set<string>>(new Set());
+async function handleSearch(e: React.FormEvent) {
+e.preventDefault();
+if (!query.trim()) return;
+setLoading(true);
+try {
+// Call YouTube Data API (via Edge Function or direct)
+const response = await fetch(
+`https://www.googleapis.com/youtube/v3/search?` +
+new URLSearchParams({
+part: 'snippet',
+q: query,
+type: 'video',
+maxResults: '20',
+key: import.meta.env.VITE_YOUTUBE_API_KEY
+})
+);
+const data = await response.json();
+const results: SearchResult[] = data.items.map((item: any) => ({
+youtube_id: item.id.videoId,
+title: item.snippet.title,
+artist: item.snippet.channelTitle,
+thumbnail_url: item.snippet.thumbnails.medium.url,
+duration_sec: 0 // Would need additional API call for duration
+}));
+setResults(results);
+} catch (error) {
+console.error('Search failed:', error);
+} finally {
+setLoading(false);
+}
+}
+async function handleDownload(youtubeId: string) {
+setDownloading(prev => new Set(prev).add(youtubeId));
+try {
+// Call Electron IPC to downloadawait window.electron.downloadVideo(youtubeId);
+// Video will be added to media_items and marked available
+// when download completes (handled in main process)
+} catch (error) {
+console.error('Download failed:', error);
+alert('Download failed. Check logs.');
+} finally {
+setDownloading(prev => {
+const newSet = new Set(prev);
+newSet.delete(youtubeId);
+return newSet;
+});
+}
+}
+async function handleAddToQueue(youtubeId: string) {
+// Check if already in library
+const { data: existingMedia } = await supabase
+.from('media_items')
+.select('id')
+.eq('youtube_id', youtubeId)
+.eq('is_available', true)
+.single();
+if (existingMedia) {
+// Add to queue
+await supabase.rpc('queue_add', { p_media_id: existingMedia.id });
+} else {
+alert('Download this video first');
+}
+}
+return (
+<div className="bg-gray-900 rounded-lg p-4">
+<form onSubmit={handleSearch} className="mb-4">
+<div className="flex gap-2">
+<input
+type="text"
+value={query}
+onChange={(e) => setQuery(e.target.value)}
+placeholder="Search YouTube..."
+className="flex-1 px-4 py-2 bg-gray-800 text-white rounded"
+/>
+<button
+type="submit"
+disabled={loading}
+className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white
+rounded flex items-center gap-2"
+>
+<Search className="w-5 h-5" />
+Search
+</button>
+</div>
+</form>
+{loading && <div className="text-gray-400">Searching...</div>}
+<div className="space-y-2">
+{results.map((result) => (
+<div
+key={result.youtube_id}
+className="flex items-center gap-3 p-3 bg-gray-800 rounded hover:bg-gray-700"
+>
+<img
+src={result.thumbnail_url}
+alt=""
+className="w-24 h-16 object-cover rounded"
+/>
+<div className="flex-1">
+<div className="font-semibold text-white">{result.title}</div>
+<div className="text-sm text-gray-400">{result.artist}</div>
+</div>
+<div className="flex gap-2">
+<button
+onClick={() => handleDownload(result.youtube_id)}
+disabled={downloading.has(result.youtube_id)}
+className="p-2 bg-green-600 hover:bg-green-700 text-white
+rounded disabled:opacity-50"
+title="Download"
+>
+<Download className="w-5 h-5" />
+</button>
+<button
+onClick={() => handleAddToQueue(result.youtube_id)}
+className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded"
+title="Add to Queue"
+>
+<Plus className="w-5 h-5" />
+</button>
+</div>
+</div>
+))}
+</div>
+</div>
+);
+}

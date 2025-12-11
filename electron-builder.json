@@ -1,0 +1,22 @@
+{
+  "appId": "com.djamms.player",
+  "productName": "DJAMMS Player",
+  "directories": {
+    "output": "release",
+    "buildResources": "resources"
+  },
+  "files": [
+    "main/dist/**",
+    "renderer/dist/**",
+    "player/dist/**",
+    "resources/bin/**",
+    "package.json"
+  ],
+  "mac": {
+    "category": "public.app-category.music"
+  },
+  "win": {
+    "target": "nsis"
+  }
+}
+
