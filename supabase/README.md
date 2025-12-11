@@ -15,3 +15,11 @@ If you prefer psql directly, run:
 
 Required env for app runtime: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
 
+## Environment variables (set locally, do not commit)
+- `VITE_SUPABASE_URL=https://dnztadguzrmwczcdtrsp.supabase.co`
+- `VITE_SUPABASE_ANON_KEY=<publishable anon key>`
+- `VITE_SUPABASE_SERVICE_ROLE_KEY=<service role key, server-side only>`
+- `VITE_YOUTUBE_API_KEY=<YouTube API key>`
+
+Create a local `.env.local` with these values; keep it out of git.
+
