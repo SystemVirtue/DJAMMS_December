@@ -60,6 +60,9 @@ export const useQueueStore = create<QueueStore>((set, get) => ({
 
   reorderQueue: async (oldPosition: number, newPosition: number) => {
     try {
+      if (oldPosition === newPosition || oldPosition < 1 || newPosition < 1) {
+        return;
+      }
       const { error } = await supabase.rpc('queue_reorder', {
         p_old_position: oldPosition,
         p_new_position: newPosition

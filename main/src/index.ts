@@ -1,9 +1,27 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import dotenv from 'dotenv';
 import path from 'path';
+import fs from 'fs';
+
+// Load environment variables for the main process (development/local) before other imports.
+// We try both cwd and the project root relative to the built dist folder.
+const envPaths = [
+  path.resolve(process.cwd(), '.env.local'),
+  path.resolve(__dirname, '../../.env.local'),
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(__dirname, '../../.env')
+];
+for (const p of envPaths) {
+  if (fs.existsSync(p)) {
+    dotenv.config({ path: p, override: false });
+  }
+}
+
+import { app, BrowserWindow, ipcMain, screen } from 'electron';
 import log from 'electron-log';
 import { setupPlayerHandlers } from './player-handlers';
 import { YtDlpManager } from './ytdlp-manager';
 import { createExpressServer } from './express-server';
+import { loadLocalPlaylistOnce, ensureNowPlayingFromQueue, normalizeQueuePositions } from './playlist-loader';
 
 const isDev = process.env.NODE_ENV === 'development';
 let mainWindow: BrowserWindow | null = null;
@@ -45,7 +63,14 @@ function createMainWindow() {
 }
 
 function createPlayerWindow() {
+  const displays = screen.getAllDisplays();
+  const secondary = displays.find((d) => d.id !== screen.getPrimaryDisplay().id) || displays[0];
+
   playerWindow = new BrowserWindow({
+    x: secondary.bounds.x,
+    y: secondary.bounds.y,
+    width: secondary.bounds.width,
+    height: secondary.bounds.height,
     fullscreen: true,
     frame: false,
     webPreferences: {
@@ -94,14 +119,28 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   log.initialize();
   createMainWindow();
   createPlayerWindow();
   registerIpc();
   setupPlayerHandlers();
-  createExpressServer();
-  registerYtHandlers().catch((err) => log.error('yt-dlp init failed', err));
+  try {
+    await registerYtHandlers();
+  } catch (err) {
+    log.error('yt-dlp init failed', err);
+  }
+  createExpressServer().catch((err) => log.error('express failed', err));
+  const playlistPath =
+    process.env.DJAMMS_PLAYLIST_PATH ||
+    '/Users/mikeclarkin/Music/DJAMMS/PLAYLISTS/PLJ7vMjpVbhBWLWJpweVDki43Wlcqzsqdu.DJAMMS_Default';
+  try {
+    await loadLocalPlaylistOnce(playlistPath);
+    await normalizeQueuePositions();
+    await ensureNowPlayingFromQueue();
+  } catch (err) {
+    log.error('playlist seed/auto-play failed', err);
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

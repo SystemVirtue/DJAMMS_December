@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('electron', {
   youtube: {
     getInfo: (youtubeId: string) => ipcRenderer.invoke('yt:get-info', youtubeId),
     download: (youtubeId: string) => ipcRenderer.invoke('yt:download', youtubeId)
+  },
+  env: {
+    supabaseUrl: process.env.VITE_SUPABASE_URL,
+    supabaseAnonKey: process.env.VITE_SUPABASE_ANON_KEY,
+    supabaseServiceRoleKey: process.env.VITE_SUPABASE_SERVICE_ROLE_KEY,
+    youtubeApiKey: process.env.VITE_YOUTUBE_API_KEY
   }
 });
 
@@ -29,6 +35,12 @@ export interface ElectronAPI {
   youtube: {
     getInfo: (youtubeId: string) => Promise<any>;
     download: (youtubeId: string) => Promise<any>;
+  };
+  env: {
+    supabaseUrl?: string;
+    supabaseAnonKey?: string;
+    supabaseServiceRoleKey?: string;
+    youtubeApiKey?: string;
   };
 }
 

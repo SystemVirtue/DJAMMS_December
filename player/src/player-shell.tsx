@@ -55,7 +55,12 @@ export default function PlayerShell() {
     if (data && data.is_available && data.local_path) {
       setCurrentMedia(data);
       const libraryPath = await window.electron.getLibraryPath();
-      const videoPath = `file://${libraryPath}/${data.local_path}`;
+      const isAbsolute = data.local_path.startsWith('/') || data.local_path.startsWith('file://');
+      const videoPath = isAbsolute
+        ? data.local_path.startsWith('file://')
+          ? data.local_path
+          : `file://${data.local_path}`
+        : `file://${libraryPath}/${data.local_path}`;
       await startCrossfade(videoPath);
     }
   }
@@ -115,7 +120,9 @@ export default function PlayerShell() {
   }
 
   function handleVideoEnd() {
-    supabase.rpc('queue_next').catch((err) => console.error('queue_next failed', err));
+    supabase
+      .rpc('queue_next')
+      .catch((err) => console.error('queue_next failed', err?.message || err));
   }
 
   if (loading) {
